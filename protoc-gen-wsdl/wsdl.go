@@ -4,17 +4,17 @@
 
 package main
 
-import "maps"
-
 // nosemgrep: go.lang.security.audit.xss.import-text-template.import-text-template
 import (
 	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -439,7 +439,9 @@ func (t *typer) mkType(fullName string, m *descriptorpb.DescriptorProto, documen
 					for {
 						tok, err := xr.Token()
 						if err != nil {
-							slog.Error("Parse", "docu", docu, "name", name, "error", err)
+							if !errors.Is(err, io.EOF) {
+								slog.Warn("Parse XML", "docu", docu, "name", name, "error", err)
+							}
 							break
 						}
 						var ok bool

@@ -197,6 +197,7 @@ func (h soapHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx = zlog.NewSContext(ctx, logger)
 	}
 	ctx = w3ctrace.NewContext(ctx, tr.Ensure())
+	w.Header().Set("Traceparent", tr.String())
 	if r.Method == "GET" {
 		body := h.getWSDL()
 		w.Header().Set("Content-Type", textXML)
