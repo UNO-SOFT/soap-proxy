@@ -1,4 +1,4 @@
-// Copyright 2017, 2025 Tamás Gulácsi
+// Copyright 2017, 2026 Tamás Gulácsi
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
@@ -313,32 +313,47 @@ func Generate(p *protogen.Plugin) error {
 				}
 			}
 
-			grp, grpCtx := errgroup.WithContext(ctx)
-			pr, pw := io.Pipe()
-			grp.Go(func() error {
-				defer pw.Close()
-				slog.Debug("wsdlTemplate.Execute", "data", data)
-				err := wsdlTemplate.Execute(pw, data)
-				pw.CloseWithError(err)
-				return err
-			})
-			shortCtx, shortCancel := context.WithTimeout(grpCtx, 3*time.Second)
-			cmd := exec.CommandContext(shortCtx, "xmllint", "--format", "-")
-			cmd.Stdin = pr
 			baseFn := strings.TrimSuffix(path.Base(pkg), ".proto")
 			f := p.NewGeneratedFile(baseFn+".wsdl.gz", protogen.GoImportPath(pkg))
 			gw := gzip.NewWriter(f)
-			cmd.Stdout = gw
-			cmd.Stderr = os.Stderr
-			grp.Go(func() error {
-				defer shortCancel()
-				defer gw.Close()
-				if err := cmd.Run(); err != nil {
-					slog.Error("xmllint format", "command", cmd.Args, "error", err)
-					return fmt.Errorf("%q: %w", cmd.Args, err)
-				}
-				return nil
-			})
+
+			grp, grpCtx := errgroup.WithContext(ctx)
+			if xmllint, err := exec.LookPath("xmllint"); err != nil {
+				slog.Warn("xmllint not found, WSDL will not be pretty-printed", "error", err)
+				// No xmllint: skip pretty-printing, write the template as-is.
+				grp.Go(func() error {
+					defer gw.Close()
+					return wsdlTemplate.Execute(gw, data)
+				})
+			} else {
+				pr, pw := io.Pipe()
+				grp.Go(func() error {
+					defer pw.Close()
+					slog.Debug("wsdlTemplate.Execute", "data", data)
+					err := wsdlTemplate.Execute(pw, data)
+					pw.CloseWithError(err)
+					return err
+				})
+				shortCtx, shortCancel := context.WithTimeout(grpCtx, 3*time.Second)
+				cmd := exec.CommandContext(shortCtx, xmllint, "--format", "-")
+				cmd.Stdin = pr
+				cmd.Stdout = gw
+				cmd.Stderr = os.Stderr
+				grp.Go(func() error {
+					defer shortCancel()
+					defer gw.Close()
+					err := cmd.Run()
+					// xmllint may never have read the pipe (e.g. it failed to
+					// start); close the reader so the template writer cannot
+					// stay blocked in pipe.write forever.
+					pr.CloseWithError(err)
+					if err != nil {
+						slog.Error("xmllint format", "command", cmd.Args, "error", err)
+						return fmt.Errorf("%q: %w", cmd.Args, err)
+					}
+					return nil
+				})
+			}
 			if err := grp.Wait(); err != nil {
 				p.Error(err)
 				return err
