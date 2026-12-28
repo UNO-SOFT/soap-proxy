@@ -82,9 +82,9 @@ func (c SOAPHandlerConfig) getLogger(ctx context.Context) *slog.Logger {
 // soapHandler is a http.Handler which proxies SOAP requests to the Client.
 // WSDL is served on GET requests.
 type soapHandler struct {
-	SOAPHandlerConfig
 	annotations       map[string]Annotation `json:"-"`
 	wsdlWithLocations string                `json:"-"`
+	SOAPHandlerConfig
 }
 
 func NewSOAPHandler(config SOAPHandlerConfig) soapHandler {
@@ -176,8 +176,8 @@ func (h soapHandler) Input(name string) any {
 	if inp := h.Client.Input(name); inp != nil {
 		return inp
 	}
-	if i := strings.LastIndexByte(name, '/'); i >= 0 {
-		return h.Client.Input(name[i+1:])
+	if _, post, ok := strings.CutLast(name, "/"); ok {
+		return h.Client.Input(post)
 	}
 	return nil
 }
@@ -196,7 +196,10 @@ func (h soapHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		logger = logger.With("reqID", tr.ShortString())
 		ctx = zlog.NewSContext(ctx, logger)
 	}
-	ctx = w3ctrace.NewContext(ctx, tr.Ensure())
+	if !tr.IsValid() {
+		tr = w3ctrace.New()
+	}
+	ctx = w3ctrace.NewContext(ctx, tr)
 	w.Header().Set("Traceparent", tr.String())
 	if r.Method == "GET" {
 		body := h.getWSDL()
@@ -398,7 +401,7 @@ func (h soapHandler) encodeResponse(ctx context.Context, w http.ResponseWriter, 
 			// Encode a "part" with only the non-slice elements filled,
 			// strip & save the closing tag.
 			tp := reflect.TypeOf(part)
-			if tp.Kind() == reflect.Ptr {
+			if tp.Kind() == reflect.Pointer {
 				tp = tp.Elem()
 			}
 			rv := reflect.New(tp).Elem()
@@ -444,7 +447,7 @@ func (h soapHandler) encodeResponse(ctx context.Context, w http.ResponseWriter, 
 
 		// Encode slice fields, each into its separate file.
 		rv := reflect.ValueOf(part)
-		if rv.Kind() == reflect.Ptr {
+		if rv.Kind() == reflect.Pointer {
 			rv = rv.Elem()
 		}
 		for _, f := range slice {

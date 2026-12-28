@@ -244,7 +244,7 @@ func TestRemoveNS(t *testing.T) {
 </PERSON_ITEMS>
 </gdpr:GDPRRequest>`
 
-	request := requestInfo{Annotation: Annotation{Raw: true, RemoveNS: true}}
+	request := requestInfo{Raw: true, RemoveNS: true}
 	got := request.TrimInput(rawXML)
 
 	if want := strings.Replace(rawXML, "gdpr:GDPRRequest>", "GDPRRequest>", 2); want != got {

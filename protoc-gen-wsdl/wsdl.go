@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -149,8 +150,8 @@ func Generate(p *protogen.Plugin) error {
 	allTypes := make(map[string]*descriptorpb.DescriptorProto, 1024)
 	fieldDocs := make(map[string]string)
 	restrictedTypes := make(map[string]XSDType)
-	for i := len(files) - 1; i >= 0; i-- {
-		f := files[i]
+	for _, f := range slices.Backward(files) {
+
 		msgs, pkg := f.GetMessageType(), f.GetPackage()
 		var dotPkg string
 		if pkg != "" {
@@ -222,7 +223,7 @@ func Generate(p *protogen.Plugin) error {
 		}
 		for _, root := range rootNames {
 			if f.GetName() == root {
-				roots[root] = files[i]
+				roots[root] = f
 				break
 			}
 		}
